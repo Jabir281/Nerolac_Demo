@@ -1,0 +1,64 @@
+# Dependencies, build output and test artifacts
+node_modules/
+dist/
+test-results/
+playwright-report/
+*.tsbuildinfo
+
+# Local caches and temporary files
+.cache/
+.vercel/
+.playwright-mcp/
+
+# Local agent/tool configuration
+.agents/
+.codex/
+.vscode/
+.idea/
+
+# Local package manager configuration (contains machine-specific cache path only)
+.npmrc
+
+# QA output
+qa/
+
+# Internal documentation, design references and authoring sources
+docs/
+document/
+design-reference/
+stitch_markdown_spec_reader/
+assets/
+
+# Development-only authoring/capture scripts (build runner stays tracked)
+scripts/*
+!scripts/run.mjs
+
+# Environment and credential files
+.env
+.env.*
+!.env.example
+.envrc
+*.pem
+*.key
+*.ppk
+*.p12
+*.pfx
+*.jks
+id_rsa
+id_ed25519
+.aws/
+.ssh/
+.netrc
+_netrc
+.git-credentials
+credentials.json
+*-credentials.json
+service-account*.json
+*.log
+
+# Operating-system junk
+.DS_Store
+Thumbs.db
+desktop.ini
+*.tmp
+*.bak

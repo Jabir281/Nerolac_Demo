@@ -1,0 +1,70 @@
+# Local tooling and agent configuration
+.cache
+.agents
+.codex
+.vscode
+.idea
+.playwright-mcp
+.vercel
+.git
+
+# Dependencies and build output
+node_modules
+dist
+
+# QA, tests and development tooling
+qa
+tests
+test-results
+playwright-report
+*.tsbuildinfo
+playwright.config.ts
+scripts/capture.mjs
+scripts/reference-capture.mjs
+scripts/measure-production.mjs
+scripts/prepare_masks.py
+scripts/download-assets.ps1
+scripts/organize-assets.ps1
+scripts/verify-hover-pdfs.py
+
+# Internal documentation, authoring sources and design references
+assets
+design-reference
+document
+docs
+stitch_markdown_spec_reader
+README.md
+
+# Local package manager configuration (Vercel uses its default npm cache)
+.npmrc
+.npmrc.local
+
+# Environment and credential files
+.env
+.env.*
+.envrc
+*.pem
+*.key
+*.ppk
+*.p12
+*.pfx
+*.jks
+id_rsa
+id_ed25519
+.aws
+.ssh
+.netrc
+_netrc
+.git-credentials
+credentials.json
+*-credentials.json
+service-account*.json
+*.log
+
+# Archive and OS junk
+*.zip
+.DS_Store
+Thumbs.db
+desktop.ini
+*.tmp
+*.bak

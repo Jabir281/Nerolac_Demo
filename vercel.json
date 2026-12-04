@@ -4,6 +4,9 @@
   "installCommand": "npm ci",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
+  "functions": {
+    "api/chat/*.js": { "maxDuration": 120 }
+  },
   "rewrites": [
     { "source": "/visualiser", "destination": "/index.html" },
     { "source": "/explore-color", "destination": "/index.html" }

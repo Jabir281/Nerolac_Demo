@@ -1,18 +1,20 @@
-import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
 import { GripVertical, Sparkles } from 'lucide-react';
+import { ChatPanel } from './ChatPanel';
 
 type Position = { x: number; y: number };
 type Drag = { id: number; pointer: Position; origin: Position; position: Position | null };
 type MobileState = 'collapsed' | 'expanded' | 'chat';
 
 const positionKey = 'nerolac.chat-launcher.position';
-const unavailableMessage = 'Chat is unavailable';
 const mobileQuery = '(width < 768px)';
 
 function readPosition(): Position | null {
   try {
     const saved = JSON.parse(localStorage.getItem(positionKey) ?? 'null');
-    return Number.isFinite(saved?.x) && Number.isFinite(saved?.y) ? saved : null;
+    if (!Number.isFinite(saved?.x) || !Number.isFinite(saved?.y)) return null;
+    // Existing saved positions use the top-left corner.
+    return saved.anchor ? saved : { x: saved.x + (window.matchMedia(mobileQuery).matches ? 48 : 218), y: saved.y + 48 };
   } catch {
     return null;
   }
@@ -20,7 +22,7 @@ function readPosition(): Position | null {
 
 function savePosition(position: Position) {
   try {
-    localStorage.setItem(positionKey, JSON.stringify(position));
+    localStorage.setItem(positionKey, JSON.stringify({ ...position, anchor: true }));
   } catch {
     // Dragging still works when browser storage is unavailable.
   }
@@ -28,12 +30,14 @@ function savePosition(position: Position) {
 
 export function ChatLauncher() {
   const [position, setPosition] = useState(readPosition);
-  const [showStatus, setShowStatus] = useState(false);
+  const [desktopOpen, setDesktopOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [isMobile, setIsMobile] = useState(() => window.matchMedia(mobileQuery).matches);
   const [mobileState, setMobileState] = useState<MobileState>('collapsed');
-  const mobileLauncher = useRef<HTMLDivElement>(null);
+  const shell = useRef<HTMLDivElement>(null);
+  const prompt = useRef<HTMLButtonElement>(null);
   const promptId = useId();
+  const panelId = useId();
   const drag = useRef<Drag | null>(null);
   const suppressClick = useRef(false);
 
@@ -44,16 +48,17 @@ export function ChatLauncher() {
       setDragging(false);
       setIsMobile(media.matches);
       if (!media.matches) setMobileState('collapsed');
+      else setDesktopOpen(false);
     };
     updateBreakpoint();
     media.addEventListener('change', updateBreakpoint);
     return () => media.removeEventListener('change', updateBreakpoint);
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!isMobile) return;
     const viewport = window.visualViewport;
-    const element = mobileLauncher.current;
+    const element = shell.current;
     const updateViewport = () => {
       if (!viewport || !element) return;
       element.style.setProperty('--chat-viewport-left', `${viewport.offsetLeft}px`);
@@ -67,18 +72,19 @@ export function ChatLauncher() {
     return () => {
       viewport?.removeEventListener('resize', updateViewport);
       viewport?.removeEventListener('scroll', updateViewport);
+      for (const part of ['left', 'top', 'width', 'height']) element?.style.removeProperty(`--chat-viewport-${part}`);
     };
   }, [isMobile]);
 
   function startDrag(event: PointerEvent<HTMLButtonElement>) {
     if (!event.isPrimary || event.button !== 0 || drag.current) return;
 
-    const { left, top } = (mobileLauncher.current ?? event.currentTarget).getBoundingClientRect();
+    const { right, bottom } = (shell.current ?? event.currentTarget).getBoundingClientRect();
     suppressClick.current = false;
     drag.current = {
       id: event.pointerId,
       pointer: { x: event.clientX, y: event.clientY },
-      origin: { x: left, y: top },
+      origin: { x: right, y: bottom },
       position: null,
     };
     // Mobile touch already captures to the pressed button.
@@ -96,7 +102,6 @@ export function ChatLauncher() {
     if (!current.position) {
       if (Math.hypot(x, y) < 6) return;
       suppressClick.current = true;
-      setShowStatus(false);
       setDragging(true);
     }
     current.position = { x: current.origin.x + x, y: current.origin.y + y };
@@ -109,9 +114,9 @@ export function ChatLauncher() {
 
     drag.current = null;
     if (current.position) {
-      const { left, top } = (mobileLauncher.current ?? event.currentTarget).getBoundingClientRect();
-      setPosition({ x: left, y: top });
-      savePosition({ x: left, y: top });
+      const { right, bottom } = (shell.current ?? event.currentTarget).getBoundingClientRect();
+      setPosition({ x: right, y: bottom });
+      savePosition({ x: right, y: bottom });
       setDragging(false);
     } else if (onTap && event.pointerType === 'touch') {
       const distance = Math.hypot(event.clientX - current.pointer.x, event.clientY - current.pointer.y);
@@ -123,18 +128,23 @@ export function ChatLauncher() {
 
   function handleKey(event: KeyboardEvent<HTMLButtonElement>) {
     if (event.key === 'Escape') {
-      setShowStatus(false);
+      setDesktopOpen(false);
       if (mobileState === 'chat') setMobileState('expanded');
     }
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
 
     event.preventDefault();
-    const { left, top, width, height } = (mobileLauncher.current ?? event.currentTarget).getBoundingClientRect();
-    const x = left + (event.key === 'ArrowLeft' ? -20 : event.key === 'ArrowRight' ? 20 : 0);
-    const y = top + (event.key === 'ArrowUp' ? -20 : event.key === 'ArrowDown' ? 20 : 0);
+    const { right, bottom, width, height } = (shell.current ?? event.currentTarget).getBoundingClientRect();
+    const viewport = isMobile ? window.visualViewport : null;
+    const left = viewport?.offsetLeft ?? 0;
+    const top = viewport?.offsetTop ?? 0;
+    const maxX = left + (viewport?.width ?? document.documentElement.clientWidth) - 8;
+    const maxY = top + (viewport?.height ?? window.innerHeight) - 8;
+    const x = right + (event.key === 'ArrowLeft' ? -20 : event.key === 'ArrowRight' ? 20 : 0);
+    const y = bottom + (event.key === 'ArrowUp' ? -20 : event.key === 'ArrowDown' ? 20 : 0);
     const next = {
-      x: Math.max(8, Math.min(x, document.documentElement.clientWidth - width - 8)),
-      y: Math.max(8, Math.min(y, window.innerHeight - height - 8)),
+      x: Math.max(left + width + 8, Math.min(x, maxX)),
+      y: Math.max(top + height + 8, Math.min(y, maxY)),
     };
     setPosition(next);
     savePosition(next);
@@ -149,45 +159,57 @@ export function ChatLauncher() {
     onKeyDown: handleKey,
   };
 
-  if (isMobile) {
-    const expanded = mobileState !== 'collapsed';
-    const chatOpen = mobileState === 'chat';
-    const toggleChat = () => setMobileState(chatOpen ? 'expanded' : 'chat');
-    const toggleLauncher = () => {
-      if (!chatOpen) setMobileState(expanded ? 'collapsed' : 'expanded');
-    };
-    return (
-      <>
-        <div
-          key="mobile"
-          ref={mobileLauncher}
-          className="studio-chat-launcher studio-chat-launcher-mobile"
-          data-expanded={expanded || undefined}
-          data-dragging={dragging || undefined}
-          style={position ? {
-            '--launcher-right': `calc(100% - ${position.x}px - var(--launcher-width))`,
-            '--launcher-y': `${position.y}px`,
-          } as CSSProperties : undefined}
+  const expanded = mobileState !== 'collapsed';
+  const chatOpen = isMobile ? mobileState === 'chat' : desktopOpen;
+  function closeChat() {
+    if (isMobile) setMobileState('expanded');
+    else setDesktopOpen(false);
+    requestAnimationFrame(() => {
+      if (!prompt.current?.closest('[inert]')) prompt.current?.focus({ preventScroll: true });
+    });
+  }
+  const showChat = () => {
+    if (isMobile) setMobileState('chat');
+    else setDesktopOpen(true);
+  };
+  const toggleLauncher = () => setMobileState(value => value === 'collapsed' ? 'expanded' : 'collapsed');
+
+  return (
+    <div
+      ref={shell}
+      className={`studio-chat-launcher${isMobile ? ' studio-chat-launcher-mobile' : ''}`}
+      data-state={chatOpen ? 'chat' : !isMobile || expanded ? 'expanded' : 'collapsed'}
+      data-dragging={dragging || undefined}
+      style={position ? {
+        '--chat-anchor-x': `${position.x}px`,
+        '--chat-anchor-y': `${position.y}px`,
+      } as CSSProperties : undefined}
+    >
+      <div className="studio-chat-launcher-content" inert={chatOpen}>
+        <button
+          ref={prompt}
+          id={promptId}
+          className="studio-chat-prompt"
+          type="button"
+          inert={isMobile && !expanded}
+          aria-controls={panelId}
+          aria-expanded={chatOpen}
+          aria-description={!isMobile ? 'Drag or use the arrow keys to move the chat launcher.' : undefined}
+          {...dragHandlers}
+          onPointerUp={event => finishDrag(event, showChat)}
+          onClick={event => {
+            if (event.detail === 0 || !suppressClick.current) showChat();
+          }}
         >
-          <button
-            id={promptId}
-            className="studio-chat-prompt"
-            type="button"
-            inert={!expanded}
-            aria-label={chatOpen ? 'Close chat' : undefined}
-            {...dragHandlers}
-            onPointerUp={event => finishDrag(event, toggleChat)}
-            onClick={event => {
-              if (event.detail === 0 || !suppressClick.current) toggleChat();
-            }}
-          >
-            <Sparkles size={19} aria-hidden="true" />
-            <span>{chatOpen ? unavailableMessage : 'Ask me anything...'}</span>
-          </button>
+          <Sparkles size={19} aria-hidden="true" />
+          <span>Ask me anything...</span>
+          {!isMobile && <GripVertical size={17} aria-hidden="true" />}
+        </button>
+        {isMobile && (
           <button
             className="studio-chat-grip"
             type="button"
-            aria-label={chatOpen ? 'Move chat launcher' : expanded ? 'Collapse chat launcher' : 'Expand chat launcher'}
+            aria-label={expanded ? 'Collapse chat launcher' : 'Expand chat launcher'}
             aria-description="Drag or use the arrow keys to move the chat launcher."
             aria-controls={promptId}
             aria-expanded={expanded}
@@ -199,37 +221,9 @@ export function ChatLauncher() {
           >
             <GripVertical size={17} aria-hidden="true" />
           </button>
-        </div>
-        <span className="sr-only" role="status">{chatOpen ? unavailableMessage : ''}</span>
-      </>
-    );
-  }
-
-  return (
-    <>
-      <button
-        key="desktop"
-        className="studio-chat-launcher"
-        type="button"
-        aria-label="Ask me anything..."
-        aria-description="Drag or use the arrow keys to move the chat launcher."
-        data-dragging={dragging || undefined}
-        style={position ? {
-          left: `clamp(8px, ${position.x}px, 100% - var(--launcher-width) - 8px)`,
-          top: `clamp(8px, ${position.y}px, 100dvh - var(--launcher-height) - 8px)`,
-          right: 'auto',
-          bottom: 'auto',
-        } : undefined}
-        {...dragHandlers}
-        onClick={event => {
-          if (event.detail === 0 || !suppressClick.current) setShowStatus(value => !value);
-        }}
-      >
-        <Sparkles size={19} aria-hidden="true" />
-        <span aria-hidden="true">{showStatus ? unavailableMessage : 'Ask me anything...'}</span>
-        <GripVertical size={17} aria-hidden="true" />
-      </button>
-      <span className="sr-only" role="status">{showStatus ? unavailableMessage : ''}</span>
-    </>
+        )}
+      </div>
+      <ChatPanel id={panelId} open={chatOpen} onClose={closeChat} />
+    </div>
   );
 }
